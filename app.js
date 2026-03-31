@@ -141,6 +141,7 @@ const CROSS_REFERENCE_PAIRS = [
 const state = {
   allRecords: [],
   filteredRecords: [],
+  isLiveSource: false,
   selectedMetric: "roas",
   selectedPair: "spend_revenue",
   selectedPreset: "all",
@@ -339,7 +340,7 @@ function attachListeners() {
     refreshDashboard();
   });
 
-  elements.zoomPresets.addEventListener("click", (event) => {
+  elements.zoomPresets.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-preset]");
     if (!button) {
       return;
@@ -349,14 +350,34 @@ function attachListeners() {
     state.selectedMonthKey = null;
     renderZoomPresetButtons();
     applyPresetRange();
+
+    if (state.isLiveSource) {
+      try {
+        await loadInsightsForSelectedAccount();
+      } catch (error) {
+        setStatus(`Could not load the selected date range. ${error.message}`, true);
+      }
+      return;
+    }
+
     refreshDashboard();
   });
 
-  elements.applyRangeButton.addEventListener("click", () => {
+  elements.applyRangeButton.addEventListener("click", async () => {
     state.selectedPreset = "";
     state.selectedMonthKey = null;
     renderZoomPresetButtons();
     applyCustomRange();
+
+    if (state.isLiveSource) {
+      try {
+        await loadInsightsForSelectedAccount();
+      } catch (error) {
+        setStatus(`Could not load the selected date range. ${error.message}`, true);
+      }
+      return;
+    }
+
     refreshDashboard();
   });
 
@@ -386,12 +407,17 @@ function attachListeners() {
   });
 }
 
-function updateDataset(records, sourceLabel, isLive) {
+function updateDataset(records, sourceLabel, isLive, options = {}) {
+  const { preservePreset = false } = options;
+
   state.allRecords = records
     .slice()
     .sort((a, b) => new Date(a.date) - new Date(b.date));
+  state.isLiveSource = isLive;
   state.sourceLabel = sourceLabel;
-  state.selectedPreset = "all";
+  if (!preservePreset) {
+    state.selectedPreset = "all";
+  }
   state.selectedCampaignId = "all";
   state.selectedMonthKey = null;
 
@@ -399,7 +425,11 @@ function updateDataset(records, sourceLabel, isLive) {
   elements.connectionLabel.textContent = isLive ? "Connected through backend" : "Backend token needed";
 
   syncDateInputs();
-  applyPresetRange();
+  if (state.selectedPreset) {
+    applyPresetRange();
+  } else {
+    applyCustomRange();
+  }
   renderZoomPresetButtons();
   refreshDashboard();
 }
@@ -480,13 +510,24 @@ async function loadInsightsForSelectedAccount() {
 
   const payload = await response.json();
   const records = normalizeDataPayload(payload);
-  updateDataset(records, "Secure backend endpoint", true);
+  updateDataset(records, "Secure backend endpoint", true, {
+    preservePreset: true
+  });
   setStatus(`Loaded ${countDistinctDays(records)} day${countDistinctDays(records) === 1 ? "" : "s"} across ${countDistinctCampaigns(records)} campaign${countDistinctCampaigns(records) === 1 ? "" : "s"}.`);
   return records;
 }
 
 function syncDateInputs() {
   if (!state.allRecords.length) {
+    return;
+  }
+
+  if (state.isLiveSource) {
+    const today = toISODate(new Date());
+    elements.startDate.min = "";
+    elements.startDate.max = today;
+    elements.endDate.min = "";
+    elements.endDate.max = today;
     return;
   }
 
@@ -507,22 +548,27 @@ function initializeDateInputs() {
 }
 
 function applyPresetRange() {
-  if (!state.allRecords.length) {
+  if (!state.allRecords.length && !state.isLiveSource) {
     return;
   }
 
-  const lastDate = state.allRecords[state.allRecords.length - 1].date;
+  const lastDate =
+    elements.endDate.value ||
+    state.allRecords[state.allRecords.length - 1]?.date ||
+    toISODate(new Date());
   const preset = ZOOM_PRESETS.find((item) => item.id === state.selectedPreset) || ZOOM_PRESETS[2];
   const end = toDate(lastDate);
-  let start = toDate(state.allRecords[0].date);
+  let start = toDate(state.allRecords[0]?.date || lastDate);
 
   if (preset.days) {
     start = addDays(end, -(preset.days - 1));
   }
 
-  const minDate = toDate(state.allRecords[0].date);
-  if (start < minDate) {
-    start = minDate;
+  if (!state.isLiveSource && state.allRecords.length) {
+    const minDate = toDate(state.allRecords[0].date);
+    if (start < minDate) {
+      start = minDate;
+    }
   }
 
   elements.startDate.value = toISODate(start);
