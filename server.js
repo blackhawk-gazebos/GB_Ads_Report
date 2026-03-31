@@ -1,4 +1,5 @@
 const http = require("node:http");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { URL } = require("node:url");
@@ -11,11 +12,16 @@ const env = {
   adAccountId: readEnv("META_AD_ACCOUNT_ID", ""),
   businessId: readEnv("META_BUSINESS_ID", ""),
   apiVersion: readEnv("META_API_VERSION", "v23.0"),
+  dashboardPassword: readEnv("DASHBOARD_PASSWORD", ""),
+  dashboardSessionSecret: readEnv("DASHBOARD_SESSION_SECRET", ""),
+  dashboardSessionHours: Number(readEnv("DASHBOARD_SESSION_HOURS", 12)) || 12,
   level: readEnv("META_LEVEL", "campaign"),
   fields:
     readEnv("META_FIELDS", "") ||
     "campaign_id,campaign_name,date_start,date_stop,impressions,clicks,spend,actions,action_values"
 };
+
+const AUTH_COOKIE_NAME = "greenbay_dashboard_auth";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -33,11 +39,39 @@ const server = http.createServer(async (req, res) => {
     if (requestUrl.pathname === "/api/health") {
       return sendJson(res, 200, {
         ok: true,
+        authEnabled: isDashboardAuthEnabled(),
         hasAccessToken: Boolean(env.accessToken),
         hasAdAccountId: Boolean(env.adAccountId),
         hasBusinessId: Boolean(env.businessId),
         apiVersion: env.apiVersion
       });
+    }
+
+    if (requestUrl.pathname === "/login") {
+      return handleLoginPage(req, res, requestUrl);
+    }
+
+    if (requestUrl.pathname === "/auth/login") {
+      if (req.method !== "POST") {
+        return redirect(res, "/login", 303);
+      }
+
+      return handleLoginSubmit(req, res);
+    }
+
+    if (requestUrl.pathname === "/logout") {
+      return handleLogout(req, res);
+    }
+
+    if (isDashboardAuthEnabled() && !isAuthenticatedRequest(req)) {
+      if (requestUrl.pathname.startsWith("/api/")) {
+        return sendJson(res, 401, {
+          error: "authentication_required",
+          message: "Sign in first before using the dashboard or data endpoints."
+        });
+      }
+
+      return redirect(res, "/login", 302);
     }
 
     if (requestUrl.pathname === "/api/meta-ad-accounts") {
@@ -264,6 +298,44 @@ function serveStatic(requestPath, res) {
   });
 }
 
+function handleLoginPage(req, res, requestUrl) {
+  if (!isDashboardAuthEnabled()) {
+    return redirect(res, "/", 302);
+  }
+
+  if (isAuthenticatedRequest(req)) {
+    return redirect(res, "/", 302);
+  }
+
+  const hasError = requestUrl.searchParams.get("error") === "1";
+  return sendHtml(res, 200, renderLoginPage(hasError));
+}
+
+async function handleLoginSubmit(req, res) {
+  if (!isDashboardAuthEnabled()) {
+    return redirect(res, "/", 303);
+  }
+
+  const body = await readRequestBody(req);
+  const form = new URLSearchParams(body);
+  const password = form.get("password") || "";
+
+  if (!passwordsMatch(password, env.dashboardPassword)) {
+    return redirect(res, "/login?error=1", 303);
+  }
+
+  res.setHeader(
+    "Set-Cookie",
+    buildSessionCookie(req, createSessionToken(), env.dashboardSessionHours * 60 * 60)
+  );
+  return redirect(res, "/", 303);
+}
+
+function handleLogout(req, res) {
+  res.setHeader("Set-Cookie", buildSessionCookie(req, "", 0));
+  return redirect(res, isDashboardAuthEnabled() ? "/login" : "/", 303);
+}
+
 function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload, null, 2);
   res.writeHead(statusCode, {
@@ -279,6 +351,22 @@ function sendText(res, statusCode, body) {
     "Cache-Control": "no-store"
   });
   res.end(body);
+}
+
+function sendHtml(res, statusCode, body) {
+  res.writeHead(statusCode, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  res.end(body);
+}
+
+function redirect(res, location, statusCode = 302) {
+  res.writeHead(statusCode, {
+    Location: location,
+    "Cache-Control": "no-store"
+  });
+  res.end();
 }
 
 function normalizeAccountRow(row, scope = "accessible") {
@@ -363,4 +451,272 @@ function formatDate(value) {
   const month = String(value.getMonth() + 1).padStart(2, "0");
   const day = String(value.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function isDashboardAuthEnabled() {
+  return Boolean(String(env.dashboardPassword || "").trim());
+}
+
+function isAuthenticatedRequest(req) {
+  if (!isDashboardAuthEnabled()) {
+    return true;
+  }
+
+  const cookies = parseCookies(req.headers.cookie || "");
+  return validateSessionToken(cookies[AUTH_COOKIE_NAME] || "");
+}
+
+function parseCookies(cookieHeader) {
+  return String(cookieHeader || "")
+    .split(";")
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .reduce((cookies, segment) => {
+      const separatorIndex = segment.indexOf("=");
+      if (separatorIndex === -1) {
+        return cookies;
+      }
+
+      const key = segment.slice(0, separatorIndex).trim();
+      const value = segment.slice(separatorIndex + 1).trim();
+      cookies[key] = decodeURIComponent(value);
+      return cookies;
+    }, {});
+}
+
+function readRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+
+    req.on("data", (chunk) => {
+      body += chunk;
+
+      if (body.length > 10_000) {
+        reject(new Error("Login request body was too large."));
+        req.destroy();
+      }
+    });
+
+    req.on("end", () => resolve(body));
+    req.on("error", reject);
+  });
+}
+
+function createSessionToken() {
+  const expiresAt = Date.now() + env.dashboardSessionHours * 60 * 60 * 1000;
+  const payload = String(expiresAt);
+  const signature = signSessionPayload(payload);
+  return `${payload}.${signature}`;
+}
+
+function validateSessionToken(token) {
+  if (!token) {
+    return false;
+  }
+
+  const separatorIndex = token.indexOf(".");
+  if (separatorIndex === -1) {
+    return false;
+  }
+
+  const payload = token.slice(0, separatorIndex);
+  const providedSignature = token.slice(separatorIndex + 1);
+  const expectedSignature = signSessionPayload(payload);
+  const expiresAt = Number(payload);
+
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+    return false;
+  }
+
+  return safeEqual(providedSignature, expectedSignature);
+}
+
+function signSessionPayload(payload) {
+  return crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(String(payload))
+    .digest("base64url");
+}
+
+function getSessionSecret() {
+  return (
+    env.dashboardSessionSecret ||
+    env.dashboardPassword ||
+    env.accessToken ||
+    "greenbay-dashboard-session"
+  );
+}
+
+function safeEqual(left, right) {
+  const leftBuffer = Buffer.from(String(left));
+  const rightBuffer = Buffer.from(String(right));
+
+  if (leftBuffer.length !== rightBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+function passwordsMatch(left, right) {
+  return safeEqual(String(left || ""), String(right || ""));
+}
+
+function buildSessionCookie(req, value, maxAgeSeconds) {
+  const parts = [
+    `${AUTH_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${Math.max(0, maxAgeSeconds)}`
+  ];
+
+  if (isSecureRequest(req)) {
+    parts.push("Secure");
+  }
+
+  return parts.join("; ");
+}
+
+function isSecureRequest(req) {
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "");
+  return forwardedProto.includes("https") || Boolean(req.socket?.encrypted);
+}
+
+function renderLoginPage(hasError) {
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Greenbay Ads Login</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Space+Grotesk:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #143531;
+        --ink-soft: #476660;
+        --accent: #007d76;
+        --warm: #ef7f2f;
+        --panel: rgba(255, 251, 244, 0.94);
+        --shadow: 0 28px 60px rgba(14, 38, 35, 0.18);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background:
+          radial-gradient(circle at top left, rgba(0, 125, 118, 0.2), transparent 40%),
+          radial-gradient(circle at bottom right, rgba(239, 127, 47, 0.18), transparent 34%),
+          linear-gradient(180deg, #f6efe4 0%, #f3eadf 100%);
+        color: var(--ink);
+        font-family: "Space Grotesk", system-ui, sans-serif;
+      }
+
+      .login-shell {
+        width: min(100%, 430px);
+        padding: 32px;
+        border-radius: 28px;
+        background: var(--panel);
+        border: 1px solid rgba(255, 255, 255, 0.7);
+        box-shadow: var(--shadow);
+      }
+
+      .eyebrow {
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+
+      h1 {
+        margin: 14px 0 10px;
+        font-family: "Fraunces", Georgia, serif;
+        font-size: clamp(2.4rem, 7vw, 3.4rem);
+        line-height: 0.96;
+      }
+
+      p {
+        margin: 0;
+        color: var(--ink-soft);
+        line-height: 1.65;
+      }
+
+      form {
+        display: grid;
+        gap: 14px;
+        margin-top: 26px;
+      }
+
+      label {
+        font-size: 0.92rem;
+        font-weight: 700;
+      }
+
+      input {
+        width: 100%;
+        min-height: 52px;
+        padding: 13px 15px;
+        border: 1px solid rgba(19, 57, 54, 0.14);
+        border-radius: 16px;
+        font: inherit;
+        color: var(--ink);
+        background: rgba(255, 255, 255, 0.85);
+      }
+
+      input:focus {
+        outline: 2px solid rgba(0, 125, 118, 0.18);
+        border-color: var(--accent);
+      }
+
+      button {
+        min-height: 52px;
+        border: 0;
+        border-radius: 999px;
+        padding: 0 20px;
+        font: inherit;
+        font-weight: 700;
+        color: white;
+        cursor: pointer;
+        background: linear-gradient(135deg, var(--accent), #119d95);
+        box-shadow: 0 18px 32px rgba(0, 125, 118, 0.22);
+      }
+
+      .error {
+        margin-top: 18px;
+        padding: 14px 16px;
+        border-radius: 16px;
+        background: rgba(239, 127, 47, 0.12);
+        color: #8b4104;
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="login-shell">
+      <span class="eyebrow">Private Dashboard</span>
+      <h1>Enter password</h1>
+      <p>This dashboard is protected before it loads your Meta ad account data.</p>
+      ${hasError ? '<div class="error">That password was not correct. Please try again.</div>' : ""}
+      <form method="post" action="/auth/login">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+        <button type="submit">Open dashboard</button>
+      </form>
+    </main>
+  </body>
+</html>`;
 }

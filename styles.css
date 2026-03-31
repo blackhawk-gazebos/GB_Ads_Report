@@ -269,7 +269,19 @@ button {
   transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
 }
 
-button:hover {
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: 999px;
+  padding: 0 20px;
+  text-decoration: none;
+  transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+
+button:hover,
+.button-link:hover {
   transform: translateY(-1px);
 }
 
@@ -282,6 +294,12 @@ button:hover {
 .secondary-button {
   background: rgba(19, 57, 54, 0.08);
   color: var(--ink);
+}
+
+.hero-actions {
+  margin-top: 22px;
+  display: flex;
+  gap: 12px;
 }
 
 .ghost-button {

@@ -55,6 +55,9 @@ META_BUSINESS_ID=
 META_API_VERSION=v23.0
 META_LEVEL=campaign
 META_FIELDS=campaign_id,campaign_name,date_start,date_stop,impressions,clicks,spend,actions,action_values
+DASHBOARD_PASSWORD=replace_with_a_private_password
+DASHBOARD_SESSION_SECRET=replace_with_a_long_random_secret
+DASHBOARD_SESSION_HOURS=12
 ```
 
 If Meta requires a newer API version in your app, update `META_API_VERSION` to match the version shown in your Meta developer dashboard.
@@ -64,6 +67,22 @@ If both ad accounts sit under the same Business Manager or Business Portfolio, y
 The default backend setup is now campaign-level so the dashboard can aggregate totals and also split metrics by campaign.
 
 The frontend defaults to purchase-style result mapping through `window.APP_CONFIG.resultActionTypes`, so the dashboard behaves like an ecommerce reporting view out of the box. If you want lead generation instead, swap those action types to the lead actions you use in Meta.
+
+## Optional Password Protection
+
+If you want the deployed dashboard to show a password page before anyone can access it, set:
+
+- `DASHBOARD_PASSWORD`: the password visitors must enter
+- `DASHBOARD_SESSION_SECRET`: a long random string used to sign the login cookie
+- `DASHBOARD_SESSION_HOURS`: how long a login stays valid, default `12`
+
+When `DASHBOARD_PASSWORD` is set, the app:
+
+- redirects visitors to `/login`
+- protects the dashboard page and the Meta API proxy routes
+- keeps `/api/health` open so Render health checks still work
+
+For Render, add those values as environment variables in the service settings. Do not commit them to GitHub.
 
 ## Meta App Setup
 
