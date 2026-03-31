@@ -1,0 +1,9 @@
+{
+  "name": "greenbay-ads-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Facebook Ads dashboard with a secure Meta Insights proxy.",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

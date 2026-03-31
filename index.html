@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Greenbay Ads Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Space+Grotesk:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <div class="ambient ambient-left"></div>
+      <div class="ambient ambient-right"></div>
+
+      <header class="hero">
+        <div class="hero-copy">
+          <span class="eyebrow">Facebook Ads Intelligence</span>
+          <h1>Campaign performance, from all history down to the day.</h1>
+          <p class="hero-text">
+            Monitor spend, revenue, results, CPC, cost per result, ROAS, and
+            ROI in one dashboard. Compare the long view against monthly
+            momentum, then zoom into the exact days driving performance.
+          </p>
+        </div>
+
+        <div class="hero-status">
+          <div class="status-card">
+            <span class="status-label">Ad account</span>
+            <strong id="account-id">act_882610007139286</strong>
+          </div>
+          <div class="status-card">
+            <span class="status-label">Data source</span>
+            <strong id="data-source-label">Waiting for backend</strong>
+          </div>
+          <div class="status-card">
+            <span class="status-label">Live connection</span>
+            <strong id="connection-label">Backend token needed</strong>
+          </div>
+        </div>
+      </header>
+
+      <main class="dashboard">
+        <section class="panel control-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="section-label">Controls</span>
+              <h2>Switch sources and choose your focus</h2>
+            </div>
+            <p class="panel-copy">
+              Point this page at a secure backend endpoint that talks to Meta,
+              or import your own JSON export if you want to inspect a saved
+              dataset with ecommerce-friendly KPIs.
+            </p>
+          </div>
+
+          <div class="control-grid">
+            <div class="field">
+              <label for="account-select">Ad account</label>
+              <div class="inline-field">
+                <select id="account-select"></select>
+                <button class="secondary-button" id="load-accounts-button">
+                  Load accounts
+                </button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="campaign-select">Campaign</label>
+              <select id="campaign-select"></select>
+            </div>
+
+            <label class="field">
+              <span>Zoom preset</span>
+              <div class="chip-group" id="zoom-presets"></div>
+            </label>
+
+            <div class="field">
+              <label for="endpoint-input">Secure backend endpoint</label>
+              <div class="inline-field">
+                <input
+                  id="endpoint-input"
+                  type="url"
+                  placeholder="https://your-backend.example.com/meta-insights"
+                />
+                <button class="secondary-button" id="load-endpoint-button">
+                  Load
+                </button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="file-input">Import JSON export</label>
+              <div class="inline-field">
+                <input id="file-input" type="file" accept=".json" />
+              </div>
+            </div>
+          </div>
+
+          <div class="date-row">
+            <label class="field">
+              <span>Start date</span>
+              <input id="start-date" type="date" />
+            </label>
+            <label class="field">
+              <span>End date</span>
+              <input id="end-date" type="date" />
+            </label>
+            <button class="primary-button" id="apply-range-button">
+              Apply range
+            </button>
+          </div>
+
+          <p class="helper-text" id="status-message">
+            Waiting for your backend connection so the dashboard can load your
+            ad accounts and campaign insights.
+          </p>
+        </section>
+
+        <section class="kpi-grid" id="kpi-grid"></section>
+
+        <section class="chart-layout">
+          <article class="panel chart-panel wide">
+            <div class="panel-heading">
+              <div>
+                <span class="section-label">Overview</span>
+                <h2>Performance across your selected history</h2>
+              </div>
+              <p class="panel-copy" id="overview-caption"></p>
+            </div>
+            <div class="metric-toggle-row">
+              <span class="metric-toggle-label">Metric view</span>
+              <div class="chip-group metric-chip-group" id="metric-buttons"></div>
+            </div>
+            <div class="chart-stage">
+              <svg id="overview-chart" class="chart-svg" viewBox="0 0 900 320"></svg>
+            </div>
+          </article>
+
+          <article class="panel chart-panel">
+            <div class="panel-heading">
+              <div>
+                <span class="section-label">Signals</span>
+                <h2>What stands out right now</h2>
+              </div>
+            </div>
+            <div class="insight-list" id="insight-list"></div>
+          </article>
+        </section>
+
+        <section class="chart-layout">
+          <article class="panel chart-panel wide">
+            <div class="panel-heading">
+              <div>
+                <span class="section-label">Cross Reference</span>
+                <h2>Compare the metrics that explain each other</h2>
+              </div>
+              <p class="panel-copy" id="pair-caption"></p>
+            </div>
+            <div class="metric-toggle-row">
+              <span class="metric-toggle-label">Metric pair</span>
+              <div class="chip-group metric-chip-group" id="pair-buttons"></div>
+            </div>
+            <div class="comparison-legend" id="pair-legend"></div>
+            <div class="chart-stage">
+              <svg id="pair-chart" class="chart-svg" viewBox="0 0 900 320"></svg>
+            </div>
+          </article>
+
+          <article class="panel chart-panel">
+            <div class="panel-heading">
+              <div>
+                <span class="section-label">Pair Insight</span>
+                <h2 id="pair-insight-title">Why this pairing matters</h2>
+              </div>
+            </div>
+            <div class="insight-list" id="pair-insight-list"></div>
+          </article>
+        </section>
+
+        <section class="chart-layout">
+          <article class="panel chart-panel wide">
+            <div class="panel-heading">
+              <div>
+                <span class="section-label">By Campaign</span>
+              <h2>See which campaigns are driving the window</h2>
+              </div>
+              <p class="panel-copy" id="campaign-caption"></p>
+            </div>
+            <div class="chart-stage">
+              <svg id="campaign-chart" class="chart-svg" viewBox="0 0 900 320"></svg>
+            </div>
+          </article>
+
+          <article class="panel chart-panel">
+            <div class="panel-heading">
+              <div>
+                <span class="section-label">Campaign Signals</span>
+                <h2 id="campaign-insight-title">What stands out by campaign</h2>
+              </div>
+            </div>
+            <div class="insight-list" id="campaign-insight-list"></div>
+          </article>
+        </section>
+
+        <section class="chart-layout">
+          <article class="panel chart-panel">
+            <div class="panel-heading">
+              <div>
+                <span class="section-label">Month By Month</span>
+                <h2>Click any month to inspect its days</h2>
+              </div>
+              <p class="panel-copy">
+                The bar chart uses the current metric, so you can compare raw
+                scale and seasonality fast.
+              </p>
+            </div>
+            <div class="chart-stage">
+              <svg id="monthly-chart" class="chart-svg" viewBox="0 0 900 320"></svg>
+            </div>
+          </article>
+
+          <article class="panel chart-panel">
+            <div class="panel-heading">
+              <div>
+                <span class="section-label">Day View</span>
+                <h2 id="detail-title">Daily detail for the selected range</h2>
+              </div>
+              <p class="panel-copy" id="detail-caption">
+                Narrow the range to a month or click a monthly bar to see the
+                exact day-by-day movement.
+              </p>
+            </div>
+            <div class="chart-stage">
+              <svg id="detail-chart" class="chart-svg" viewBox="0 0 900 320"></svg>
+            </div>
+          </article>
+        </section>
+
+        <section class="chart-layout">
+          <article class="panel table-panel wide">
+            <div class="panel-heading">
+              <div>
+                <span class="section-label">Campaign Breakdown</span>
+                <h2>Metric table by campaign</h2>
+              </div>
+              <p class="panel-copy">
+                Compare spend, results, traffic cost, unit economics, and
+                return for each campaign inside the current date window.
+              </p>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Campaign</th>
+                    <th>Spend</th>
+                    <th>Clicks</th>
+                    <th>Results</th>
+                    <th>Revenue</th>
+                    <th>CPC</th>
+                    <th>Cost / Result</th>
+                    <th>AOV</th>
+                    <th>ROAS</th>
+                    <th>ROI</th>
+                  </tr>
+                </thead>
+                <tbody id="campaign-table-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <section class="chart-layout">
+          <article class="panel table-panel wide">
+            <div class="panel-heading">
+              <div>
+                <span class="section-label">Monthly Breakdown</span>
+                <h2>Trend table for deeper analysis</h2>
+              </div>
+              <p class="panel-copy">
+                Use this to spot rising CPC, climbing cost per result, and the
+                months where return improved or started to fade.
+              </p>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Month</th>
+                    <th>Spend</th>
+                    <th>Clicks</th>
+                    <th>Results</th>
+                    <th>Revenue</th>
+                    <th>CPC</th>
+                    <th>Cost / Result</th>
+                    <th>AOV</th>
+                    <th>ROAS</th>
+                    <th>ROI</th>
+                  </tr>
+                </thead>
+                <tbody id="monthly-table-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <section class="panel note-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="section-label">Live Meta Setup</span>
+              <h2>What the access token is and why it matters</h2>
+            </div>
+          </div>
+          <div class="note-grid">
+            <div class="note-card">
+              <h3>Access token</h3>
+              <p>
+                This is the credential Meta issues after your app is authorized
+                to read ad account data. It lets a backend call the Ads Insights
+                API securely on your behalf.
+              </p>
+            </div>
+            <div class="note-card">
+              <h3>Keep it off the page</h3>
+              <p>
+                The token should never be pasted into browser JavaScript. This
+                dashboard expects a secure endpoint to fetch data for the UI.
+              </p>
+            </div>
+            <div class="note-card">
+              <h3>Result mapping</h3>
+              <p>
+                The page accepts either a simple daily JSON array or raw Meta
+                Insights rows. By default, live Meta results are mapped from
+                purchase actions, but you can swap the action types later if
+                you want lead-based reporting instead.
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <div class="tooltip" id="chart-tooltip" hidden></div>
+    </div>
+
+    <script>
+      window.APP_CONFIG = {
+        accountId: "882610007139286",
+        defaultEndpoint: "/api/meta-insights",
+        accountsEndpoint: "/api/meta-ad-accounts",
+        resultActionTypes: [
+          "purchase",
+          "omni_purchase",
+          "offsite_conversion.fb_pixel_purchase"
+        ]
+      };
+    </script>
+    <script src="./app.js"></script>
+  </body>
+</html>
