@@ -513,7 +513,12 @@ async function loadInsightsForSelectedAccount() {
   updateDataset(records, "Secure backend endpoint", true, {
     preservePreset: true
   });
-  setStatus(`Loaded ${countDistinctDays(records)} day${countDistinctDays(records) === 1 ? "" : "s"} across ${countDistinctCampaigns(records)} campaign${countDistinctCampaigns(records) === 1 ? "" : "s"}.`);
+  const baseMessage = `Loaded ${countDistinctDays(records)} day${countDistinctDays(records) === 1 ? "" : "s"} across ${countDistinctCampaigns(records)} campaign${countDistinctCampaigns(records) === 1 ? "" : "s"}.`;
+  if (payload.warning) {
+    setStatus(`${baseMessage} ${payload.warning}`);
+  } else {
+    setStatus(baseMessage);
+  }
   return records;
 }
 

@@ -22,6 +22,10 @@ const env = {
 };
 
 const AUTH_COOKIE_NAME = "greenbay_dashboard_auth";
+const ACCOUNT_CACHE_TTL_MS = 5 * 60 * 1000;
+const INSIGHTS_CACHE_TTL_MS = 2 * 60 * 1000;
+const responseCache = new Map();
+const inFlightRequests = new Map();
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -141,17 +145,34 @@ async function handleMetaInsights(requestUrl, res) {
   );
 
   try {
-    const rows = await fetchAllPages(metaUrl);
+    const cacheKey = [
+      "insights",
+      accountId,
+      startDate,
+      endDate,
+      timeIncrement,
+      level,
+      fields
+    ].join(":");
+    const cachedPayload = await getOrLoadCachedJson(
+      cacheKey,
+      INSIGHTS_CACHE_TTL_MS,
+      async () => {
+        const rows = await fetchAllPages(metaUrl);
 
-    return sendJson(res, 200, {
-      source: "meta-ads-insights",
-      account_id: `act_${accountId}`,
-      requested_range: {
-        start_date: startDate,
-        end_date: endDate
-      },
-      data: rows
-    });
+        return {
+          source: "meta-ads-insights",
+          account_id: `act_${accountId}`,
+          requested_range: {
+            start_date: startDate,
+            end_date: endDate
+          },
+          data: rows
+        };
+      }
+    );
+
+    return sendJson(res, 200, cachedPayload);
   } catch (error) {
     return sendJson(res, 502, {
       error: "meta_request_failed",
@@ -176,15 +197,24 @@ async function handleMetaAdAccounts(requestUrl, res) {
     "id,account_id,name,account_status,currency,timezone_name";
 
   try {
-    const accounts = businessId
-      ? await fetchBusinessAdAccounts(businessId, fields)
-      : await fetchUserAdAccounts(fields);
+    const cacheKey = ["accounts", businessId || "me", fields].join(":");
+    const payload = await getOrLoadCachedJson(
+      cacheKey,
+      ACCOUNT_CACHE_TTL_MS,
+      async () => {
+        const accounts = businessId
+          ? await fetchBusinessAdAccounts(businessId, fields)
+          : await fetchUserAdAccounts(fields);
 
-    return sendJson(res, 200, {
-      source: businessId ? "business-manager" : "user-access",
-      business_id: businessId || null,
-      accounts
-    });
+        return {
+          source: businessId ? "business-manager" : "user-access",
+          business_id: businessId || null,
+          accounts
+        };
+      }
+    );
+
+    return sendJson(res, 200, payload);
   } catch (error) {
     return sendJson(res, 502, {
       error: "meta_account_list_failed",
@@ -451,6 +481,78 @@ function formatDate(value) {
   const month = String(value.getMonth() + 1).padStart(2, "0");
   const day = String(value.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+async function getOrLoadCachedJson(key, ttlMs, loader) {
+  const freshEntry = getFreshCacheEntry(key, ttlMs);
+  if (freshEntry) {
+    return {
+      ...freshEntry.payload,
+      cache: {
+        status: "hit",
+        age_ms: Date.now() - freshEntry.storedAt
+      }
+    };
+  }
+
+  if (inFlightRequests.has(key)) {
+    return inFlightRequests.get(key);
+  }
+
+  const pending = (async () => {
+    const staleEntry = responseCache.get(key) || null;
+
+    try {
+      const payload = await loader();
+      responseCache.set(key, {
+        payload,
+        storedAt: Date.now()
+      });
+
+      return {
+        ...payload,
+        cache: {
+          status: "miss",
+          age_ms: 0
+        }
+      };
+    } catch (error) {
+      if (staleEntry && isRateLimitError(error)) {
+        return {
+          ...staleEntry.payload,
+          cache: {
+            status: "stale-on-rate-limit",
+            age_ms: Date.now() - staleEntry.storedAt
+          },
+          warning: "Meta rate limit reached. Returned the latest cached data instead."
+        };
+      }
+
+      throw error;
+    } finally {
+      inFlightRequests.delete(key);
+    }
+  })();
+
+  inFlightRequests.set(key, pending);
+  return pending;
+}
+
+function getFreshCacheEntry(key, ttlMs) {
+  const entry = responseCache.get(key);
+  if (!entry) {
+    return null;
+  }
+
+  if (Date.now() - entry.storedAt > ttlMs) {
+    return null;
+  }
+
+  return entry;
+}
+
+function isRateLimitError(error) {
+  return /request limit reached|rate limit|too many calls|throttle/i.test(String(error?.message || ""));
 }
 
 function isDashboardAuthEnabled() {
